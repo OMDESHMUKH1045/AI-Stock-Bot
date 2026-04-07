@@ -93,23 +93,90 @@ tickers = _tickers_from_text(tickers_text)
 fetcher = get_fetcher(",".join(tickers))
 
 tab1, tab2, tab3, tab4 = st.tabs(
-    ["Market Analysis", "Single Stock Report", "Stock Screener", "Portfolio"]
+    ["Stock Search", "Market Analysis", "Stock Screener", "Portfolio"]
 )
 
 with tab1:
+    st.subheader("Search Any Stock")
+    st.caption("Type any ticker symbol to run a complete analysis, then choose what to do next.")
+
+    search_ticker = st.text_input(
+        "Search ticker",
+        value=st.session_state.get("search_ticker", tickers[0] if tickers else "AAPL"),
+        help="Example: AAPL, MSFT, NVDA, TSLA",
+    ).strip().upper()
+    st.session_state["search_ticker"] = search_ticker
+
+    if st.button("Search & Analyse", type="primary", key="search_analyse"):
+        if not search_ticker:
+            st.warning("Please enter a ticker symbol.")
+        else:
+            with st.spinner(f"Analysing {search_ticker}..."):
+                single_fetcher = get_fetcher(search_ticker)
+                st.session_state["searched_result"] = analyse_stock(
+                    search_ticker, single_fetcher, scenario=scenario
+                )
+
+    result = st.session_state.get("searched_result")
+    if result:
+        _render_single_stock_detail(result)
+
+        st.markdown("#### Choose next step")
+        action = st.radio(
+            "Further options",
+            [
+                "Compare with watchlist",
+                "Run screener checks",
+                "Quick portfolio what-if",
+            ],
+            horizontal=True,
+            label_visibility="collapsed",
+        )
+
+        if action == "Compare with watchlist":
+            if st.button("Run comparison", key="search_compare"):
+                compare_tickers = [result["ticker"]] + [t for t in tickers if t != result["ticker"]]
+                with st.spinner("Comparing against watchlist..."):
+                    compared = rank_stocks(
+                        compare_tickers,
+                        get_fetcher(",".join(compare_tickers)),
+                        scenario=scenario,
+                        top_n=min(top_n, len(compare_tickers)),
+                    )
+                _render_summary_table(compared)
+
+        elif action == "Run screener checks":
+            c1, c2 = st.columns(2)
+            check_max_pe = c1.number_input("Max P/E for check", min_value=0.0, value=40.0, step=1.0)
+            check_min_roe = c2.number_input("Min ROE for check", value=0.05, step=0.01, format="%.2f")
+            if st.button("Evaluate screener fit", key="search_screen"):
+                screener = StockScreener(get_fetcher(result["ticker"]))
+                screened = screener.screen(
+                    tickers=[result["ticker"]],
+                    max_pe=check_max_pe,
+                    min_roe=check_min_roe,
+                )
+                if screened:
+                    st.success(f"{result['ticker']} passed the selected screener checks.")
+                else:
+                    st.warning(f"{result['ticker']} did not pass the selected screener checks.")
+
+        elif action == "Quick portfolio what-if":
+            qty = st.number_input("Quantity to simulate", min_value=0.0, value=10.0, step=1.0)
+            if st.button("Calculate position impact", key="search_portfolio"):
+                holdings = {result["ticker"]: float(qty)}
+                portfolio = Portfolio(holdings)
+                snap = pd.DataFrame(portfolio.snapshot(get_fetcher(result["ticker"])))
+                st.dataframe(snap, use_container_width=True, hide_index=True)
+    else:
+        st.info("Search for a ticker to see full analysis and further options.")
+
+with tab2:
     st.subheader("Market Ranking")
-    if st.button("Run Market Analysis", type="primary"):
+    if st.button("Run Market Analysis", type="primary", key="run_market_analysis"):
         with st.spinner("Analysing stocks..."):
             results = rank_stocks(tickers, fetcher, scenario=scenario, top_n=top_n)
         _render_summary_table(results)
-
-with tab2:
-    st.subheader("Single Stock Deep Dive")
-    ticker_one = st.text_input("Ticker", value=tickers[0] if tickers else "AAPL")
-    if st.button("Generate Stock Report", type="primary"):
-        with st.spinner("Building report..."):
-            result = analyse_stock(ticker_one.upper(), fetcher, scenario=scenario)
-        _render_single_stock_detail(result)
 
 with tab3:
     st.subheader("Rule-Based Stock Screener")
@@ -121,7 +188,7 @@ with tab3:
     sma_bullish = c4.checkbox("Require SMA Bullish Crossover", value=False)
     macd_bullish = c5.checkbox("Require MACD Bullish", value=False)
 
-    if st.button("Run Screener", type="primary"):
+    if st.button("Run Screener", type="primary", key="run_main_screener"):
         with st.spinner("Screening stocks..."):
             screener = StockScreener(fetcher)
             screened = screener.screen(
@@ -156,7 +223,7 @@ with tab4:
         value="AAPL:10,MSFT:5",
         help="Example: AAPL:10,MSFT:5,TSLA:3",
     )
-    if st.button("Calculate Portfolio", type="primary"):
+    if st.button("Calculate Portfolio", type="primary", key="calculate_portfolio"):
         holdings = {}
         bad = []
         for part in holdings_input.split(","):

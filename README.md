@@ -74,8 +74,8 @@ streamlit run streamlit_app.py
 
 The UI includes four user-friendly tabs:
 
+- **Stock Search** — search any ticker, get full analysis, then choose follow-up actions
 - **Market Analysis** — rank tickers by scenario (long-term / short-term / day-trading)
-- **Single Stock Report** — deep dive with score cards and detailed sections
 - **Stock Screener** — filter stocks with configurable rules
 - **Portfolio** — parse holdings and show current value/weights
 
