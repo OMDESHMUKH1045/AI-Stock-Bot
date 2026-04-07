@@ -24,6 +24,7 @@ real-time and historical stock data across multiple investment scenarios.
 AI-Stock-Bot/
 ├── config.py                  # All tunable parameters
 ├── main.py                    # CLI entry point
+├── streamlit_app.py           # Interactive web UI (Streamlit)
 ├── requirements.txt
 ├── src/
 │   ├── data/
@@ -60,6 +61,23 @@ NEWS_API_KEY=your_key_here
 ```
 
 Get a free key at https://newsapi.org/
+
+---
+
+## Interactive UI (Recommended)
+
+Run the web dashboard:
+
+```bash
+streamlit run streamlit_app.py
+```
+
+The UI includes four user-friendly tabs:
+
+- **Market Analysis** — rank tickers by scenario (long-term / short-term / day-trading)
+- **Single Stock Report** — deep dive with score cards and detailed sections
+- **Stock Screener** — filter stocks with configurable rules
+- **Portfolio** — parse holdings and show current value/weights
 
 ---
 
