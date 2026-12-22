@@ -116,8 +116,8 @@ fetcher = get_fetcher(",".join(tickers))
 
 if demo:
     st.warning("Offline demo · All companies, prices and news below are synthetic.")
-tab1, tab2, tab3, tab4 = st.tabs(
-    ["Stock Search", "Market Analysis", "Stock Screener", "Portfolio"]
+tab1, tab2, tab3, tab4, tab5 = st.tabs(
+    ["Stock Search", "Market Analysis", "Stock Screener", "Portfolio", "Backtest"]
 )
 
 with tab1:
@@ -264,5 +264,46 @@ with tab4:
             if snap["Weight %"].isna().any():
                 st.warning("Weights unavailable. Check for missing prices or mixed/unknown currencies.")
             st.dataframe(snap, width="stretch", hide_index=True)
+        except ValueError as exc:
+            st.error(str(exc))
+
+with tab5:
+    from src.backtest.engine import MODES, run
+    from src.backtest.history import read_csv
+
+    st.subheader("Historical replay")
+    st.caption("Long or cash · Next session close · Buy and hold the same symbol for comparison")
+    if demo:
+        symbol = st.selectbox("Fictional series", SYMBOLS)
+        upload = None
+        mode = "technical"
+        st.caption("Price-only demo. Turn off Offline demo to replay a historical CSV.")
+    else:
+        upload = st.file_uploader("Daily CSV · Date, Close", type=["csv"])
+        mode = st.selectbox("Historical score", MODES)
+        st.caption("Composite modes require dated AvailableOn, Info and Headlines columns. "
+                   "No live data is used. Upload only non-sensitive data.")
+    a, b, c = st.columns(3)
+    capital = a.number_input("Starting equity", value=10000., min_value=1.)
+    fee = b.number_input("Fee per side (bp)", value=5., min_value=0., max_value=500.)
+    slip = c.number_input("Slippage per side (bp)", value=5., min_value=0., max_value=500.)
+    if st.button("Run backtest", key="run_backtest", disabled=not demo and upload is None):
+        try:
+            with st.spinner("Replaying daily decisions…"):
+                frame = DemoFetcher([symbol]).get_history(symbol) if demo else read_csv(upload)
+                result = run(frame, mode, capital, fee, slip)
+            d = result.curve
+            st.caption(f"{symbol if demo else upload.name} · {mode} · "
+                       f"{d.index[0].date()} to {d.index[-1].date()} · {len(d)} sessions")
+            for col, name in zip(st.columns(3), ["Net return %", "Buy and hold %", "Max drawdown %"]):
+                col.metric(name, f"{result.metrics[name]:.2f}%")
+            st.line_chart(d[["Equity", "BuyHold"]])
+            st.area_chart(d[["DrawdownPct"]], color="#c45730")
+            st.dataframe(pd.Series(result.metrics, name="Result").to_frame(), width="stretch")
+            st.write("Closed positions")
+            st.dataframe(result.trades, hide_index=True, width="stretch")
+            for title, data, index in [("daily", d, True), ("trades", result.trades, False)]:
+                st.download_button(f"Download {title} CSV", data.to_csv(index=index),
+                                   file_name=f"{title}.csv", mime="text/csv", on_click="ignore")
         except ValueError as exc:
             st.error(str(exc))

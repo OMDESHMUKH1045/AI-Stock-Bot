@@ -4,7 +4,7 @@
 
 Explore how price trends, company financials and headline sentiment contribute to a stock score. Compare a watchlist, filter candidates and estimate the value of hypothetical holdings in Streamlit or the terminal.
 
-[Quick start](#quick-start) · [CLI](#cli) · [Scoring](#scoring) · [Tests](#tests)
+[Quick start](#quick-start) · [CLI](#cli) · [Scoring](#scoring) · [Backtests](#historical-backtests) · [Tests](#tests)
 
 ## Quick start
 
@@ -71,7 +71,36 @@ The report shows the available evidence and weighted point contributions. The ro
 
 The [screener](src/models/screener.py) requires evidence for each active filter. A P/E or PEG filter excludes nonpositive multiples. A debt ceiling excludes negative debt-to-equity. Screening is independent of the composite.
 
-These are experimental heuristics. No historical calibration, point-in-time fundamentals, sector adjustment or out-of-sample validation has been performed. The weights and scores do not estimate probabilities or expected returns. The application does not place orders.
+These are experimental heuristics. The presets have no historical calibration, sector adjustment or demonstrated out-of-sample edge. The weights and scores do not estimate probabilities or expected returns. The application does not place orders.
+
+## Historical backtests
+
+Open **Backtest** in Streamlit for a synthetic run or turn off demo mode to upload a CSV. Uploads are used for that session only. The CLI also supports a persistent local SQLite archive. From the project root:
+
+```bash
+python main.py --demo backtest
+python main.py --demo history --ticker DEMO1
+python main.py history --list
+```
+
+To archive external daily closes, choose one of the two sources below. The download uses yfinance with auto-adjustment and an exclusive end date. CSV input requires ascending dates and positive, consistently adjusted closes. Include prior history for indicator warm-up.
+
+```bash
+python main.py history --ticker SPY --download --start 2020-07-01 --end 2026-01-01
+python main.py history --ticker SPY --csv prices.csv --source "adjusted daily CSV"
+python main.py backtest --dataset SNAPSHOT_ID --start 2021-01-01 --end 2025-12-31 --capital 10000 --fee-bps 5 --slippage-bps 5 --export .research/run01
+```
+
+Replace SNAPSHOT_ID with the ID from import. The replay dates are inclusive. Each new export directory contains daily.csv, trades.csv and summary.csv. Existing directories are protected. Use `--db PATH` to override `.research/history.sqlite3`. Duplicate imports with the same symbol, source and normalized observations share an ID. Changed histories get new IDs. Keep the snapshot, code revision and configuration together for reproducibility.
+
+### Input and timing
+
+- For a price-only replay, use CSV columns `Date,Close` with dates like `2025-01-02`. The default mode scores technical indicators alone. It does not estimate news or financials.
+- For `--mode long_term`, `short_term` or `trend_daily`, supply three additional CSV columns per decision day. `AvailableOn` is the YYYY-MM-DD availability date of the combined snapshot, one to seven days before the decision. `Info` is a JSON object with the original provider fields used in [fundamental.py](src/analysis/fundamental.py). `Headlines` is a JSON array of titles. Use CSV quoting for JSON. Leave all three fields empty for an absent snapshot. See the [synthetic example and tests](tests/test_backtest.py).
+- Use only information actually published by the declared cutoff, including the news window and financial revisions known then. The software validates supplied dates and structure but cannot verify provenance or individual headline timestamps in these snapshots. No current data is fetched during replay.
+- Indicators warm up before evaluation. Start flat. A score at or above the BUY threshold schedules investment of all cash at the next close. SELL exits at the next close. HOLD or INCOMPLETE leaves the position unchanged. Repeated signals do not add leverage. No entry is allowed on the final close, which liquidates open positions.
+- Buy-and-hold purchases the same asset on the first possible execution date and exits on the final close. Both paths assume fractional units, no cash yield, and additive proportional fees and slippage on traded value. One basis point equals 0.01%. Adjusted close is a proxy for execution. Taxes, capacity, currency conversion and separate dividends are excluded.
+- Drawdown uses the running equity peak. Sharpe uses daily returns, zero risk-free rate and 252 sessions per year. CAGR requires at least one year. Undefined ratios are blank. These are single-asset simulations without optimization, portfolio weighting or survivorship correction.
 
 ## Tests
 

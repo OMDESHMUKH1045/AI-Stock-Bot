@@ -48,3 +48,7 @@ htmlcov/
 # API keys / secrets
 .env
 secrets.yaml
+
+# Local historical prices, optional research inputs and exports
+.research/
+*.sqlite3*

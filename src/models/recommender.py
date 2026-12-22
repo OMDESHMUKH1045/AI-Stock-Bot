@@ -26,6 +26,24 @@ logger = get_logger(__name__)
 # Single-stock analysis
 # ---------------------------------------------------------------------------
 
+def combine_scores(components, scenario, missing):
+    """Apply the same preset, rounding and cutoffs to current and archived data."""
+    weights = config.SCENARIO_WEIGHTS[scenario]
+    contributions = {k: round(weights[k] * value, 6) for k, value in components.items()}
+    composite = round(sum(contributions.values()), 2)
+    if missing:
+        signal = "INCOMPLETE"
+        composite = None
+    elif composite >= config.BUY_SCORE_THRESHOLD:
+        signal = "BUY"
+    elif composite <= config.SELL_SCORE_THRESHOLD:
+        signal = "SELL"
+    else:
+        signal = "HOLD"
+
+    return composite, signal, contributions
+
+
 def analyse_stock(
     ticker: str,
     fetcher: StockDataFetcher,
@@ -52,7 +70,6 @@ def analyse_stock(
         scenario = "trend_daily"
     if scenario not in config.SCENARIO_WEIGHTS:
         raise ValueError("Unknown scoring scenario")
-    weights = config.SCENARIO_WEIGHTS[scenario]
 
     # --- Fetch & analyse -----------------------------------------------------
     logger.info("[%s] Fetching price history …", ticker)
@@ -86,18 +103,7 @@ def analyse_stock(
         reasons.append(f"need {config.MIN_HEADLINES} distinct usable headlines")
 
     components = {"technical": tech_score, "fundamental": fund_score, "sentiment": sent_score}
-    contributions = {k: round(weights[k] * value, 6) for k, value in components.items()}
-    composite = round(sum(contributions.values()), 2)
-    if missing:
-        signal = "INCOMPLETE"
-        composite = None
-    elif composite >= config.BUY_SCORE_THRESHOLD:
-        signal = "BUY"
-    elif composite <= config.SELL_SCORE_THRESHOLD:
-        signal = "SELL"
-    else:
-        signal = "HOLD"
-
+    composite, signal, contributions = combine_scores(components, scenario, missing)
     return {
         "ticker": ticker,
         "scenario": scenario,
