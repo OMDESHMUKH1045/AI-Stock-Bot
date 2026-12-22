@@ -131,12 +131,16 @@ def compute_technical_score(df: pd.DataFrame) -> dict:
     if df.empty or "Close" not in df.columns:
         return _default
 
-    df = add_all_indicators(df)
+    return score_indicator_window(add_all_indicators(df), _default)
+
+
+def score_indicator_window(df, default=None):
+    """Score an enriched trailing window ending at the decision bar."""
     row = df.iloc[-1]
     required = ["Close", "RSI", "MACD", "MACD_Signal", "BB_Upper", "BB_Lower",
                 f"SMA_{config.SMA_SHORT}", f"SMA_{config.SMA_LONG}"]
     if not all(np.isfinite(row[key]) for key in required) or row["Close"] <= 0:
-        return _default
+        return default
 
     # Bound all four components to [-1, 1]. Price ratios are scale invariant.
     close = float(row["Close"])

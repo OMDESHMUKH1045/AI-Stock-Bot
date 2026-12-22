@@ -22,6 +22,7 @@ import argparse
 import sys
 
 import config
+from src.backtest.cli import register
 from src.data.fetcher import StockDataFetcher
 from src.models.portfolio import Portfolio, parse_holdings
 from src.data.demo import DemoFetcher, SYMBOLS
@@ -189,6 +190,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--demo", action="store_true", help="Offline synthetic data: DEMO1, DEMO2, DEMO3")
     sub = parser.add_subparsers(dest="command", required=True)
+    register(sub)
 
     # --- analyse -------------------------------------------------------------
     p_analyse = sub.add_parser("analyse", help="Rank and recommend stocks.")
