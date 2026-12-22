@@ -40,6 +40,6 @@ class DemoFetcher(StockDataFetcher):
         }
 
     def headlines(self, ticker):
-        return [["Excellent results and strong demand", "Good growth continues"],
-                ["Quarterly results published"],
-                ["Poor results and weak demand"]][SYMBOLS.index(ticker.upper())]
+        return [["Excellent results and strong demand", "Good growth continues", "Successful expansion announced"],
+                ["Quarterly results published", "Board meeting scheduled", "Annual report filed"],
+                ["Poor results and weak demand", "Terrible loss reported", "Sales disappoint investors"]][SYMBOLS.index(ticker.upper())]

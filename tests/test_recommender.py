@@ -27,7 +27,7 @@ def make_price_df(prices: list[float]) -> pd.DataFrame:
         "Low":    [p * 0.99 for p in prices],
         "Close":  prices,
         "Volume": [1_000_000] * n,
-    }, index=pd.date_range("2024-01-01", periods=n, freq="D"))
+    }, index=pd.date_range(end=pd.Timestamp.now().normalize(), periods=n, freq="D"))
 
 
 RISING_DF = make_price_df([100 + i for i in range(100)])
@@ -94,7 +94,7 @@ class TestAnalyseStock:
         with patch("src.models.recommender.compute_sentiment_score",
                    return_value={"score": 55, "signal": "HOLD",
                                  "polarity": 0.05, "subjectivity": 0.4,
-                                 "headline_count": 2, "headlines": []}):
+                                 "headline_count": 3, "headlines": ["A", "B", "C"]}):
             result = analyse_stock("X", fetcher)
         assert 0 <= result["composite_score"] <= 100
 
@@ -113,7 +113,7 @@ class TestAnalyseStock:
         with patch("src.models.recommender.compute_sentiment_score",
                    return_value={"score": 50, "signal": "HOLD",
                                  "polarity": 0.0, "subjectivity": 0.5,
-                                 "headline_count": 1, "headlines": ["Results announced"]}):
+                                 "headline_count": 3, "headlines": ["A", "B", "C"]}):
             for scenario in config.SCENARIO_WEIGHTS:
                 result = analyse_stock("Z", fetcher, scenario=scenario)
                 assert 0 <= result["composite_score"] <= 100

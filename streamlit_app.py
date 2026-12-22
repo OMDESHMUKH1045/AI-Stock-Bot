@@ -36,7 +36,7 @@ def _render_single_stock_detail(result: dict) -> None:
     st.subheader(f"{result['ticker']} · {result['scenario'].replace('_', ' ').title()}")
     st.caption(f"Daily close · {result['as_of']} · {result['currency']}")
     if result["missing"]:
-        st.warning("No composite score. Missing " + ", ".join(result["missing"]) + ".")
+        st.warning("No composite score. " + ". ".join(result["reasons"]) + ".")
     signal = result.get("signal", "HOLD")
     color = {"BUY": "🟢", "SELL": "🔴", "HOLD": "🟡"}.get(signal, "🟡")
     st.markdown(f"### Rule signal: {color} **{signal}**")
@@ -50,10 +50,21 @@ def _render_single_stock_detail(result: dict) -> None:
     c4.metric("Sentiment", result.get("sentiment", {}).get("score", "-"))
     c5.metric("Latest Price", result.get("technical", {}).get("latest_price", "-"))
 
+    fund = result["fundamental"]
+    st.caption(f"Coverage · {fund['coverage']}/8 metrics across {fund['groups']}/4 groups · "
+               f"{result['sentiment']['headline_count']} unique headlines")
+    if result["contributions"]:
+        st.caption("Weighted points · " + " + ".join(
+            f"{label.title()} {points:.3f}" for label, points in result["contributions"].items()
+        ))
+    if fund["unavailable"]:
+        st.caption("Unavailable metrics · " + ", ".join(fund["unavailable"]))
     with st.expander("Technical Details", expanded=True):
         tech = result.get("technical", {})
         st.write(
             {
+                "Directional efficiency": tech["efficiency"],
+                "Components (-1 to +1)": tech["components"],
                 "RSI": tech.get("rsi"),
                 "RSI Signal": tech.get("rsi_signal"),
                 "MACD Signal": tech.get("macd_signal"),
@@ -199,7 +210,7 @@ with tab2:
         with st.spinner("Analysing stocks..."):
             results = rank_stocks(tickers, fetcher, scenario=scenario, top_n=top_n)
         _render_summary_table(results)
-        st.caption("Symbols without valid prices, fundamentals or headlines are excluded.")
+        st.caption("Only symbols with valid daily prices, enough fundamentals and at least three unique headlines qualify.")
 
 with tab3:
     st.subheader("Rule-Based Stock Screener")

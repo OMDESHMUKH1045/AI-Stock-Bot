@@ -10,6 +10,7 @@ from typing import Dict, List, Optional
 import numpy as np
 
 from src.data.fetcher import StockDataFetcher
+from src.data.quality import checked_history
 from src.analysis.fundamental import extract_fundamentals
 from src.analysis.technical import add_all_indicators
 from src.utils.helpers import get_logger
@@ -71,7 +72,7 @@ class StockScreener:
                 if history.empty:
                     logger.warning("No history for %s; skipping.", ticker)
                     continue
-                ta = add_all_indicators(history)
+                ta = add_all_indicators(checked_history(history, offline=self.fetcher.offline is True))
                 latest = ta.iloc[-1]
                 if not np.isfinite(latest["Close"]) or latest["Close"] <= 0:
                     continue
@@ -121,11 +122,13 @@ class StockScreener:
             return True
 
         pe = fund.get("pe_ratio", float("nan"))
+        if (min_pe is not None or max_pe is not None) and pe <= 0:
+            return False
         if not ok(pe, lo=min_pe, hi=max_pe):
             return False
 
         peg = fund.get("peg_ratio", float("nan"))
-        if max_peg is not None and not ok(peg, hi=max_peg):
+        if max_peg is not None and (peg <= 0 or not ok(peg, hi=max_peg)):
             return False
 
         rev_g = fund.get("revenue_growth", float("nan"))
@@ -133,7 +136,7 @@ class StockScreener:
             return False
 
         dte = fund.get("debt_to_equity", float("nan"))
-        if max_debt_to_equity is not None and not ok(dte, hi=max_debt_to_equity):
+        if max_debt_to_equity is not None and (dte < 0 or not ok(dte, hi=max_debt_to_equity)):
             return False
 
         cr = fund.get("current_ratio", float("nan"))

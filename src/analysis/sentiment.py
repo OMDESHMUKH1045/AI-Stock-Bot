@@ -9,6 +9,8 @@ falls back to a lightweight RSS feed from Yahoo Finance.
 from __future__ import annotations
 
 import re
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 import urllib.request
 from urllib.parse import quote_plus
 from typing import Dict, List
@@ -25,6 +27,23 @@ logger = get_logger(__name__)
 # Headline fetching
 # ---------------------------------------------------------------------------
 
+def recent_publication(stamp, now=None):
+    """Accept timezone-aware RSS or ISO timestamps from the preceding seven days."""
+    if not isinstance(stamp, str) or not stamp.strip():
+        return False
+    try:
+        try:
+            when = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+        except ValueError:
+            when = parsedate_to_datetime(stamp)
+        if when.tzinfo is None:
+            return False
+        age = (now or datetime.now(timezone.utc)) - when
+        return timedelta(0) <= age <= timedelta(days=7)
+    except (ValueError, TypeError, OverflowError):
+        return False
+
+
 def _fetch_via_newsapi(ticker: str, limit: int) -> List[str]:
     """Fetch headlines using the NewsAPI (requires API key)."""
     try:
@@ -37,7 +56,8 @@ def _fetch_via_newsapi(ticker: str, limit: int) -> List[str]:
         request = urllib.request.Request(url, headers={"X-Api-Key": config.NEWS_API_KEY})
         with urllib.request.urlopen(request, timeout=10) as resp:
             data = json.loads(resp.read())
-        return [a.get("title", "") for a in data.get("articles", [])]
+        return [a["title"] for a in data.get("articles", [])
+                if a.get("title") and recent_publication(a.get("publishedAt"))]
     except Exception as exc:
         logger.warning("NewsAPI fetch failed for %s: %s", ticker, exc)
         return []
@@ -53,7 +73,7 @@ def _fetch_via_rss(ticker: str, limit: int) -> List[str]:
         titles: List[str] = []
         for item in root.iter("item"):
             title = item.findtext("title") or ""
-            if title:
+            if title and recent_publication(item.findtext("pubDate")):
                 titles.append(title)
             if len(titles) >= limit:
                 break
@@ -105,6 +125,15 @@ def compute_sentiment_score(ticker: str) -> Dict[str, float | str | list]:
 def score_headlines(headlines, ticker):
     """Score supplied headlines without making a network request."""
 
+    unique = {}
+    for raw in headlines:
+        if not isinstance(raw, str):
+            continue
+        title = " ".join(_clean(raw).split())
+        key = " ".join(re.findall(r"\w+", title.casefold()))
+        if key and key != "removed":
+            unique.setdefault(key, title)
+    headlines = list(unique.values())[:config.NEWS_ARTICLE_LIMIT]
     if not headlines:
         logger.info("No headlines found for %s; defaulting to neutral sentiment.", ticker)
         return {
@@ -127,9 +156,12 @@ def score_headlines(headlines, ticker):
     mean_subjectivity = sum(subjectivities) / len(subjectivities)
 
     # Map polarity [-1, 1] → score [0, 100]
-    score = (mean_polarity + 1) / 2 * 100
+    # Shrink small samples toward neutral. The report separately gates coverage.
+    score = 50 + 50 * mean_polarity * len(headlines) / (len(headlines) + 5)
 
-    if mean_polarity > 0.1:
+    if len(headlines) < config.MIN_HEADLINES:
+        signal = "INCOMPLETE"
+    elif mean_polarity > 0.1:
         signal = "BUY"
     elif mean_polarity < -0.1:
         signal = "SELL"

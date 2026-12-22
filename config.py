@@ -22,8 +22,7 @@ DEFAULT_TICKERS = os.getenv(
     "AAPL,MSFT,GOOGL,AMZN,TSLA,META,NVDA,JPM,JNJ,V",
 )
 
-# How many calendar days of historical data to pull by default
-DEFAULT_HISTORY_DAYS = int(os.getenv("DEFAULT_HISTORY_DAYS", "365"))
+MIN_HEADLINES = 3
 
 # ---------------------------------------------------------------------------
 # Technical-analysis parameters
@@ -83,9 +82,16 @@ SCENARIO_WEIGHTS = {
         "technical": 0.55,
         "sentiment": 0.25,
     },
-    "day_trading": {
+    "trend_daily": {
         "fundamental": 0.05,
         "technical": 0.70,
         "sentiment": 0.25,
     },
 }
+
+if not 0 < RSI_OVERSOLD < RSI_OVERBOUGHT < 100:
+    raise ValueError("RSI thresholds must be strictly ordered inside (0, 100)")
+if not 0 <= SELL_SCORE_THRESHOLD < BUY_SCORE_THRESHOLD <= 100:
+    raise ValueError("Score thresholds must be ordered inside [0, 100]")
+if NEWS_ARTICLE_LIMIT < MIN_HEADLINES:
+    raise ValueError("News limit must allow at least three headlines")
