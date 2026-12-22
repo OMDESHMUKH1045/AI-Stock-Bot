@@ -53,17 +53,25 @@ The [scoring engine](src/models/recommender.py) computes a weighted sum of three
 | --- | ---: | ---: | ---: |
 | long_term | 30% | 50% | 20% |
 | short_term | 55% | 20% | 25% |
-| day_trading | 70% | 5% | 25% |
+| trend_daily | 70% | 5% | 25% |
 
-All presets use daily bars. Even `day_trading` only changes the weights.
+All presets use daily bars. The CLI still accepts `day_trading` as an alias for `trend_daily`. No intraday feed is used. The presets change weights only.
 
-- [Technical](src/analysis/technical.py) combines RSI, MACD, Bollinger Bands and the relative position of moving averages.
-- [Fundamental](src/analysis/fundamental.py) evaluates valuation, growth, financial health and profitability. Missing individual inputs contribute no points.
-- [Sentiment](src/analysis/sentiment.py) maps average TextBlob headline polarity to 0–100. Headlines can be unrelated to the company or miss financial context.
+### Reading the score
 
-Default labels are BUY at 60 or above, SELL at 40 or below and HOLD in between. With no usable fundamentals or headlines, a report shows INCOMPLETE and rankings skip that symbol. Insufficient daily history prevents scoring. The [screener](src/models/screener.py) requires evidence for each selected filter.
+- [Technical](src/analysis/technical.py) starts at 50. Each of four components adds up to ±12.5 points. MACD histogram and moving-average spread are normalized by 0.5% and 5% of the closing price respectively, then bounded with tanh. RSI measures how far the reading sits outside the configured thresholds. The Bollinger component measures distance from the band midpoint in half-band units. Both contrarian components are multiplied by one minus directional efficiency (absolute net move divided by total absolute movement over 20 returns). A one-way price path suppresses both contrarian components.
+- [Fundamental](src/analysis/fundamental.py) averages eight equally weighted metrics. Each interpolates between three explicit anchors in `GROUPS`, clamped at the endpoints. Missing metrics and nonpositive valuation multiples occupy neutral slots at 50. At least four usable inputs spanning three groups are required. Negative debt-to-equity blocks the composite for manual review.
+- [Sentiment](src/analysis/sentiment.py) accepts dated news from the preceding seven days. Empty, removed and duplicate titles are discarded after normalization. At least three distinct titles are required. The score is `50 + 50 × mean TextBlob polarity × n / (n + 5)`, where n is the number of retained titles. This shrinks small samples toward neutral. Headlines can still be unrelated or misread.
 
-These labels express hand-written rules. They have no validated predictive accuracy or expected return. This educational project does not connect to a brokerage, place orders or provide personalized investment advice.
+The report shows the available evidence and weighted point contributions. The rounded total maps to BUY at 60 or above, SELL at 40 or below and HOLD in between. With insufficient company or news data, the report shows INCOMPLETE and rankings exclude the symbol. A component score alone cannot qualify a symbol.
+
+### Data checks and limits
+
+[Daily price checks](src/data/quality.py) require positive finite closes, unique ordered dates and gaps of at most seven calendar days. The newest external bar must be between zero and seven days old. This is a rough age check, not an exchange calendar. Fixed demo dates bypass the current-date check. Indicators need sufficient history (50 bars by default). Live price and company lookups are cached for five minutes per fetcher. The cache age says nothing about the publication date of company financials.
+
+The [screener](src/models/screener.py) requires evidence for each active filter. A P/E or PEG filter excludes nonpositive multiples. A debt ceiling excludes negative debt-to-equity. Screening is independent of the composite.
+
+These are experimental heuristics. No historical calibration, point-in-time fundamentals, sector adjustment or out-of-sample validation has been performed. The weights and scores do not estimate probabilities or expected returns. The application does not place orders.
 
 ## Tests
 

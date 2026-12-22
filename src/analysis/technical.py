@@ -111,7 +111,7 @@ def add_all_indicators(df: pd.DataFrame) -> pd.DataFrame:
 # Scoring
 # ---------------------------------------------------------------------------
 
-def compute_technical_score(df: pd.DataFrame) -> Dict[str, float | str]:
+def compute_technical_score(df: pd.DataFrame) -> dict:
     """
     Compute a technical score (0–100) and per-indicator signals.
 
@@ -138,78 +138,30 @@ def compute_technical_score(df: pd.DataFrame) -> Dict[str, float | str]:
     if not all(np.isfinite(row[key]) for key in required) or row["Close"] <= 0:
         return _default
 
-    signals: list[int] = []  # +1 = bullish, -1 = bearish, 0 = neutral
-
-    # --- RSI -----------------------------------------------------------------
-    rsi = row.get("RSI", 50)
-    if rsi < config.RSI_OVERSOLD:
-        rsi_signal = "BUY"
-        signals.append(1)
-    elif rsi > config.RSI_OVERBOUGHT:
-        rsi_signal = "SELL"
-        signals.append(-1)
-    else:
-        rsi_signal = "HOLD"
-        signals.append(0)
-
-    # --- MACD ----------------------------------------------------------------
-    macd_hist = row.get("MACD_Hist", 0)
-    macd = row.get("MACD", 0)
-    macd_signal_val = row.get("MACD_Signal", 0)
-    if macd > macd_signal_val and macd_hist > 0:
-        macd_signal = "BUY"
-        signals.append(1)
-    elif macd < macd_signal_val and macd_hist < 0:
-        macd_signal = "SELL"
-        signals.append(-1)
-    else:
-        macd_signal = "HOLD"
-        signals.append(0)
-
-    # --- Bollinger Bands -----------------------------------------------------
-    close = row.get("Close", row.get("close", float("nan")))
-    bb_upper = row.get("BB_Upper", float("nan"))
-    bb_lower = row.get("BB_Lower", float("nan"))
-    if bb_lower == bb_upper:
-        bb_signal = "HOLD"
-        signals.append(0)
-    elif close <= bb_lower:
-        bb_signal = "BUY"
-        signals.append(1)
-    elif close >= bb_upper:
-        bb_signal = "SELL"
-        signals.append(-1)
-    else:
-        bb_signal = "HOLD"
-        signals.append(0)
-
-    # --- Trend (SMA crossover) -----------------------------------------------
-    sma_s = row.get(f"SMA_{config.SMA_SHORT}", float("nan"))
-    sma_l = row.get(f"SMA_{config.SMA_LONG}", float("nan"))
-    if not (np.isnan(sma_s) or np.isnan(sma_l)):
-        if sma_s > sma_l:
-            trend_signal = "BUY"
-            signals.append(1)
-        elif sma_s < sma_l:
-            trend_signal = "SELL"
-            signals.append(-1)
-        else:
-            trend_signal = "HOLD"
-            signals.append(0)
-    else:
-        trend_signal = "HOLD"
-        signals.append(0)
-
-    # --- Composite score (0-100) ---------------------------------------------
-    raw = sum(signals) / len(signals)       # range [-1, 1]
-    score = (raw + 1) / 2 * 100            # map to [0, 100]
-
+    # Bound all four components to [-1, 1]. Price ratios are scale invariant.
+    close = float(row["Close"])
+    rsi = float(row["RSI"])
+    width = float(row["BB_Upper"] - row["BB_Lower"])
+    low, high = config.RSI_OVERSOLD, config.RSI_OVERBOUGHT
+    # Directional efficiency: net movement / total travel over the last 20 returns.
+    # A straight-line trend suppresses both contrarian votes. No future bars used.
+    window = df["Close"].tail(21)
+    travel = window.diff().abs().sum()
+    efficiency = min(1.0, abs(close - window.iloc[0]) / travel) if travel else 0.0
+    components = {
+        "rsi": max(0, low - rsi) / low - max(0, rsi - high) / (100 - high),
+        "macd": np.tanh(row["MACD_Hist"] / (0.005 * close)),
+        "bb": 0 if width <= 0 else np.clip(2 * (row["BB_Mid"] - close) / width, -1, 1),
+        "trend": np.tanh((row[f"SMA_{config.SMA_SHORT}"] - row[f"SMA_{config.SMA_LONG}"])
+                         / (0.05 * close)),
+    }
+    for key in ("bb", "rsi"):
+        components[key] *= 1 - efficiency
     return {
-        "score": round(score, 2),
-        "rsi_signal": rsi_signal,
-        "macd_signal": macd_signal,
-        "bb_signal": bb_signal,
-        "trend_signal": trend_signal,
-        "latest_price": round(float(close), 4) if not np.isnan(close) else float("nan"),
-        "rsi": round(float(rsi), 2),
+        "efficiency": round(float(efficiency), 4),
+        "score": round(float(50 + 12.5 * sum(components.values())), 2),
+        "components": {k: round(float(v), 4) for k, v in components.items()},
+        **{k + "_signal": "BUY" if v > 0.1 else "SELL" if v < -0.1 else "HOLD"
+           for k, v in components.items()},
+        "latest_price": close, "rsi": round(rsi, 2),
     }

@@ -31,7 +31,7 @@ from src.utils.helpers import get_logger, print_table, signal_emoji
 
 logger = get_logger("ai_stock_bot.cli")
 
-SCENARIOS = list(config.SCENARIO_WEIGHTS.keys())
+SCENARIOS = list(config.SCENARIO_WEIGHTS) + ["day_trading"]
 
 
 # ---------------------------------------------------------------------------
@@ -134,7 +134,7 @@ def _print_detail(result: dict) -> None:
 
     print(f"{'─' * 60}")
     if result.get("missing"):
-        print("Incomplete data. Missing " + ", ".join(result["missing"]))
+        print("Incomplete data. " + ". ".join(result["reasons"]))
     print(f"  {ticker}  |  {scenario.replace('_',' ').title()}  |  Score: {score if score is not None else 'N/A'}  |  {signal}")
     print(f"{'─' * 60}")
 
@@ -143,6 +143,9 @@ def _print_detail(result: dict) -> None:
     sent = result.get("sentiment", {})
     fd = result.get("fundamentals_data", {})
 
+    print(f"  Coverage: {fund['coverage']}/8 fundamentals | {sent['headline_count']} unique headlines")
+    for label, points in result["contributions"].items():
+        print(f"  {label.title()} contribution: {points:.3f} points")
     print("  Daily close:", result["as_of"], result["currency"])
     print("\n  📉 Technical Analysis")
     print(f"     Score  : {tech.get('score', '-')}")
@@ -235,6 +238,9 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> None:
     parser = build_parser()
     args = parser.parse_args()
+    if getattr(args, "scenario", None) == "day_trading":
+        print("day_trading is now trend_daily. This preset uses daily bars only.")
+        args.scenario = "trend_daily"
     args.provider = DemoFetcher if args.demo else StockDataFetcher
     if args.demo:
         print("OFFLINE DEMO | Synthetic prices, companies and headlines")

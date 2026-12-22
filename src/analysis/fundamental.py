@@ -20,6 +20,12 @@ logger = get_logger(__name__)
 def _safe(info: dict, key: str, default=None):
     """Return info[key] or *default* if missing / None."""
     val = info.get(key)
+    if isinstance(default, float):
+        try:
+            number = float(val)
+        except (TypeError, ValueError, OverflowError):
+            return default
+        return number if np.isfinite(number) and not isinstance(val, bool) else default
     return default if val is None else val
 
 
@@ -69,142 +75,42 @@ def extract_fundamentals(info: dict) -> Dict[str, float | str]:
 # Scoring
 # ---------------------------------------------------------------------------
 
-def compute_fundamental_score(fundamentals: dict) -> Dict[str, float | str]:
-    """
-    Score a stock's fundamentals on a 0–100 scale.
+# Increasing x coordinates with scores at the low, neutral and high anchors.
+# Fixed research heuristics. Missing slots stay neutral to limit sparse-data lift.
+GROUPS = {
+    "valuation": {"pe_ratio": (10, 25, 50), "peg_ratio": (0.5, 2, 4)},
+    "growth": {"revenue_growth": (-0.15, 0.05, 0.30), "earnings_growth": (-0.15, 0.05, 0.30)},
+    "health": {"debt_to_equity": (20, 100, 250), "current_ratio": (0.5, 1, 2.5)},
+    "quality": {"return_on_equity": (-0.10, 0.10, 0.30), "return_on_assets": (-0.05, 0.05, 0.15)},
+}
 
-    The scoring heuristics are intentionally simple and rule-based; they
-    provide a consistent, explainable baseline rather than a trained model.
 
-    Returns a dict with keys:
-        score             – composite fundamental score (0-100)
-        valuation_signal  – BUY / SELL / HOLD based on P/E + PEG
-        growth_signal     – BUY / SELL / HOLD based on revenue/earnings growth
-        health_signal     – BUY / SELL / HOLD based on debt & current ratio
-        quality_signal    – BUY / SELL / HOLD based on ROE / ROA
-    """
-    signals: list[int] = []
-
-    # --- Valuation -----------------------------------------------------------
-    pe = fundamentals.get("pe_ratio", float("nan"))
-    peg = fundamentals.get("peg_ratio", float("nan"))
-    val_pts = 0
-    if not np.isnan(pe) and pe > 0:
-        if pe < 15:
-            val_pts += 2
-        elif pe < 25:
-            val_pts += 1
-        elif pe > 40:
-            val_pts -= 1
-    if not np.isnan(peg) and peg > 0:
-        if peg < 1:
-            val_pts += 2
-        elif peg < 2:
-            val_pts += 1
-        elif peg > 3:
-            val_pts -= 1
-    if val_pts >= 2:
-        valuation_signal = "BUY"
-        signals.append(1)
-    elif val_pts <= -1:
-        valuation_signal = "SELL"
-        signals.append(-1)
-    else:
-        valuation_signal = "HOLD"
-        signals.append(0)
-
-    # --- Growth --------------------------------------------------------------
-    rev_growth = fundamentals.get("revenue_growth", float("nan"))
-    earn_growth = fundamentals.get("earnings_growth", float("nan"))
-    growth_pts = 0
-    if not np.isnan(rev_growth):
-        if rev_growth > 0.20:
-            growth_pts += 2
-        elif rev_growth > 0.05:
-            growth_pts += 1
-        elif rev_growth < 0:
-            growth_pts -= 1
-    if not np.isnan(earn_growth):
-        if earn_growth > 0.20:
-            growth_pts += 2
-        elif earn_growth > 0.05:
-            growth_pts += 1
-        elif earn_growth < 0:
-            growth_pts -= 1
-    if growth_pts >= 2:
-        growth_signal = "BUY"
-        signals.append(1)
-    elif growth_pts <= -1:
-        growth_signal = "SELL"
-        signals.append(-1)
-    else:
-        growth_signal = "HOLD"
-        signals.append(0)
-
-    # --- Financial health (debt + liquidity) ---------------------------------
-    dte = fundamentals.get("debt_to_equity", float("nan"))
-    cr = fundamentals.get("current_ratio", float("nan"))
-    health_pts = 0
-    if not np.isnan(dte):
-        if dte < 50:
-            health_pts += 2
-        elif dte < 100:
-            health_pts += 1
-        elif dte > 200:
-            health_pts -= 1
-    if not np.isnan(cr):
-        if cr > 2:
-            health_pts += 2
-        elif cr > 1:
-            health_pts += 1
-        elif cr < 1:
-            health_pts -= 1
-    if health_pts >= 2:
-        health_signal = "BUY"
-        signals.append(1)
-    elif health_pts <= -1:
-        health_signal = "SELL"
-        signals.append(-1)
-    else:
-        health_signal = "HOLD"
-        signals.append(0)
-
-    # --- Quality (ROE / ROA) -------------------------------------------------
-    roe = fundamentals.get("return_on_equity", float("nan"))
-    roa = fundamentals.get("return_on_assets", float("nan"))
-    quality_pts = 0
-    if not np.isnan(roe):
-        if roe > 0.20:
-            quality_pts += 2
-        elif roe > 0.10:
-            quality_pts += 1
-        elif roe < 0:
-            quality_pts -= 1
-    if not np.isnan(roa):
-        if roa > 0.10:
-            quality_pts += 2
-        elif roa > 0.05:
-            quality_pts += 1
-        elif roa < 0:
-            quality_pts -= 1
-    if quality_pts >= 2:
-        quality_signal = "BUY"
-        signals.append(1)
-    elif quality_pts <= -1:
-        quality_signal = "SELL"
-        signals.append(-1)
-    else:
-        quality_signal = "HOLD"
-        signals.append(0)
-
-    # --- Composite score (0-100) ---------------------------------------------
-    raw = sum(signals) / len(signals)
-    score = (raw + 1) / 2 * 100
-
+def compute_fundamental_score(fundamentals: dict) -> dict:
+    """Interpolate each of eight inputs, retaining coverage and exclusion reasons."""
+    points, groups, unavailable = {}, {}, []
+    represented = 0
+    issues = []
+    for group, metrics in GROUPS.items():
+        values = []
+        for key, anchors in metrics.items():
+            value = _safe(fundamentals, key, float("nan"))
+            if key == "debt_to_equity" and value < 0:
+                issues.append("negative debt-to-equity requires manual review")
+                value = float("nan")
+            if not np.isfinite(value) or (group == "valuation" and value <= 0):
+                unavailable.append(key)
+                continue
+            direction = (100, 50, 0) if group == "valuation" or key == "debt_to_equity" else (0, 50, 100)
+            points[key] = round(float(np.interp(value, anchors, direction)), 4)
+            values.append(points[key])
+        represented += bool(values)
+        groups[group] = (sum(values) + 50 * (2 - len(values))) / 2
+    if len(points) < 4 or represented < 3:
+        issues.append("need at least four metrics across three groups")
     return {
-        "score": round(score, 2),
-        "valuation_signal": valuation_signal,
-        "growth_signal": growth_signal,
-        "health_signal": health_signal,
-        "quality_signal": quality_signal,
+        "score": round(sum(groups.values()) / 4, 2),
+        "coverage": len(points), "groups": represented,
+        "unavailable": unavailable, "issues": issues, "metric_scores": points,
+        **{name + "_signal": "BUY" if v >= 60 else "SELL" if v <= 40 else "HOLD"
+           for name, v in groups.items()},
     }

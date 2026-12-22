@@ -6,6 +6,8 @@ and company info/fundamentals.
 from __future__ import annotations
 
 import warnings
+from time import monotonic
+from src.data.quality import checked_history
 from typing import Dict, List, Optional
 
 import pandas as pd
@@ -19,10 +21,12 @@ logger = get_logger(__name__)
 class StockDataFetcher:
     """Fetches price history and fundamental data for a list of tickers."""
 
+    offline = False
+
     def __init__(self, tickers: List[str]) -> None:
         self.tickers: List[str] = [t.upper().strip() for t in tickers]
-        self._cache: Dict[str, pd.DataFrame] = {}
-        self._info_cache: Dict[str, dict] = {}
+        self._cache: Dict[str, tuple[float, pd.DataFrame]] = {}
+        self._info_cache: Dict[str, tuple[float, dict]] = {}
 
     # ------------------------------------------------------------------
     # Public API
@@ -51,8 +55,10 @@ class StockDataFetcher:
         """
         ticker = ticker.upper()
         cache_key = f"{ticker}_{period}_{start}_{end}"
-        if cache_key in self._cache:
-            return self._cache[cache_key]
+        now = monotonic()
+        cached = self._cache.get(cache_key)
+        if cached and now - cached[0] < 300:
+            return cached[1].copy()
 
         try:
             obj = yf.Ticker(ticker)
@@ -68,7 +74,7 @@ class StockDataFetcher:
                 return pd.DataFrame()
 
             df.index = pd.to_datetime(df.index)
-            self._cache[cache_key] = df
+            self._cache[cache_key] = (now, df.copy())
             return df
 
         except Exception as exc:  # pragma: no cover – network errors
@@ -78,12 +84,15 @@ class StockDataFetcher:
     def get_info(self, ticker: str) -> dict:
         """Return fundamental info dict for *ticker*."""
         ticker = ticker.upper()
-        if ticker in self._info_cache:
-            return self._info_cache[ticker]
+        now = monotonic()
+        cached = self._info_cache.get(ticker)
+        if cached and now - cached[0] < 300:
+            return cached[1].copy()
 
         try:
             info = yf.Ticker(ticker).info or {}
-            self._info_cache[ticker] = info
+            if info:
+                self._info_cache[ticker] = (now, info.copy())
             return info
         except Exception as exc:  # pragma: no cover
             logger.error("Failed to fetch info for %s: %s", ticker, exc)
@@ -92,9 +101,11 @@ class StockDataFetcher:
     def get_current_price(self, ticker: str) -> Optional[float]:
         """Return the most recent closing price for *ticker*."""
         df = self.get_history(ticker, period="5d")
-        if df.empty:
+        try:
+            return float(checked_history(df, offline=self.offline)["Close"].iloc[-1])
+        except ValueError as exc:
+            logger.warning("%s: %s", ticker, exc)
             return None
-        return float(df["Close"].iloc[-1])
 
     def get_multiple_histories(
         self,

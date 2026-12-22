@@ -2,7 +2,7 @@
 Recommendation engine – combines technical, fundamental and sentiment
 scores into a single composite signal for each requested scenario.
 
-Supported scenarios: ``long_term``, ``short_term``, ``day_trading``.
+Supported scenarios: ``long_term``, ``short_term``, ``trend_daily``.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from src.analysis.fundamental import compute_fundamental_score, extract_fundamen
 from src.analysis.sentiment import compute_sentiment_score, score_headlines
 from src.analysis.technical import compute_technical_score
 from src.data.fetcher import StockDataFetcher
+from src.data.quality import checked_history
 from src.utils.helpers import get_logger, signal_emoji
 
 logger = get_logger(__name__)
@@ -38,7 +39,7 @@ def analyse_stock(
     ----------
     ticker         : str  – e.g. 'AAPL'
     fetcher        : StockDataFetcher instance
-    scenario       : one of 'long_term', 'short_term', 'day_trading'
+    scenario       : one of 'long_term', 'short_term', 'trend_daily'
     history_period : yfinance period string
 
     Returns
@@ -47,6 +48,8 @@ def analyse_stock(
                     technical, fundamental, sentiment, fundamentals_data
     """
     ticker = ticker.strip().upper()
+    if scenario == "day_trading":
+        scenario = "trend_daily"
     if scenario not in config.SCENARIO_WEIGHTS:
         raise ValueError("Unknown scoring scenario")
     weights = config.SCENARIO_WEIGHTS[scenario]
@@ -54,7 +57,8 @@ def analyse_stock(
     # --- Fetch & analyse -----------------------------------------------------
     logger.info("[%s] Fetching price history …", ticker)
     history_df = fetcher.get_history(ticker, period=history_period)
-    tech = compute_technical_score(history_df) if not history_df.empty else {}
+    history_df = checked_history(history_df, offline=fetcher.offline is True)
+    tech = compute_technical_score(history_df)
     if not isfinite(tech.get("latest_price", float("nan"))):
         raise ValueError(f"{ticker}: insufficient valid daily closing prices. Check symbol and data source.")
     tech_score = tech["score"]
@@ -73,23 +77,17 @@ def analyse_stock(
     sent_score = sent.get("score", 50.0)
 
     missing = []
-    fields = ("pe_ratio", "peg_ratio", "revenue_growth", "earnings_growth",
-              "debt_to_equity", "current_ratio", "return_on_equity", "return_on_assets")
-    if not any(isfinite(fund_data[k]) for k in fields):
+    reasons = list(fund["issues"])
+    if reasons:
         missing.append("fundamentals")
-        fund = {}
-    if not sent.get("headline_count"):
+    if sent.get("headline_count", 0) < config.MIN_HEADLINES:
         missing.append("headlines")
-        sent = {"headline_count": 0, "headlines": []}
+        sent = {**sent, "signal": "INCOMPLETE"}
+        reasons.append(f"need {config.MIN_HEADLINES} distinct usable headlines")
 
-    # --- Weighted composite --------------------------------------------------
-    composite = (
-        weights["technical"] * tech_score
-        + weights["fundamental"] * fund_score
-        + weights["sentiment"] * sent_score
-    )
-
-    composite = round(composite, 2)
+    components = {"technical": tech_score, "fundamental": fund_score, "sentiment": sent_score}
+    contributions = {k: round(weights[k] * value, 6) for k, value in components.items()}
+    composite = round(sum(contributions.values()), 2)
     if missing:
         signal = "INCOMPLETE"
         composite = None
@@ -105,6 +103,8 @@ def analyse_stock(
         "scenario": scenario,
         "composite_score": composite,
         "missing": missing,
+        "reasons": reasons,
+        "contributions": {} if missing else contributions,
         "as_of": str(history_df.index[-1])[:10],
         "currency": info.get("currency", "Unknown"),
         "signal": signal,

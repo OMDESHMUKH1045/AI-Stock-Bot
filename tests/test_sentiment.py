@@ -118,4 +118,4 @@ class TestComputeSentimentScore:
     def test_signal_values_valid(self):
         with self._patch_headlines(NEUTRAL_HEADLINES):
             result = compute_sentiment_score("AAPL")
-        assert result["signal"] in ("BUY", "SELL", "HOLD")
+        assert result["signal"] == "INCOMPLETE"
