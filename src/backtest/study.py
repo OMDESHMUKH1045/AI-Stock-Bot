@@ -94,6 +94,9 @@ def study(args):
         raise ValueError("Unknown or empty dataset selection.")
     if chosen.symbol.duplicated().any():
         raise ValueError("Select exactly one snapshot per symbol with --ids.")
+    if getattr(args, "indicators", False):
+        from src.backtest.attribution import analyze
+        return analyze(args.db, chosen, periods, directory)
     panel = {}
     for row in chosen.sort_values("symbol").itertuples():
         frame = load(args.db, row.id)
