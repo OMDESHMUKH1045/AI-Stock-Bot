@@ -178,6 +178,32 @@ This command keeps the three-vote score from the regime comparison and uses expl
 - events.csv measures the underlying price change 5 and 20 sessions after each control fill. Final-close sales are excluded. Incomplete horizons are blank. These overlapping outcomes ignore intervening trades.
 - rotations.csv compares the actual continuous strategy with all nonzero circular shifts of its invested intervals over eligible returns. Each alignment pays the original total round-trip cost multiplier. ShiftRankPct gives half credit to ties. A shift can wrap a holding period around the sample boundary. These are retrospective timing diagnostics, not executable trades or statistical significance tests. No forward outcomes or rotations feed decisions.
 
+## Dynamic position sizing
+
+The offline sizing experiment retains the three-vote signal and compares two fixed entry/exit pairs, 55/40 and 55/35. It uses the same two archives and calendar requirements as the timing command.
+
+```bash
+python main.py sizing --db original54/history.sqlite3 --check-db new22/history.sqlite3 --start 2021-01-01 --end 2026-12-18 --export sizing-results
+```
+
+Each symbol has an independent $10,000 account with fractional shares and zero interest on cash. An entry opens the position on the following observed close. While active, the position can resize even on neutral signals. A sell closes the entire position at the next close. A final liquidation overrides pending orders. No position is short or leveraged.
+
+| Method | Target while active |
+|---|---|
+| full | 100% until exit, checked against the timing engine every session |
+| half | 50% at entry, then leave the units untouched until exit |
+| score | 25% below 55, 50% from 55, 75% from 60 and 100% from 65 |
+| volatility | 15% divided by trailing 20-session annualized close return volatility, capped at 100%. Zero volatility gives 100%. |
+| capped_score | Lower of the score and volatility targets |
+| entry_score | Apply the score tiers only at entry, then hold the share count until exit |
+| entry_volatility | Apply the volatility rule only at entry, then hold the share count until exit |
+
+The volatility calculation uses sample standard deviation and 252 sessions per year. The 15% setting applies to individual assets and does not guarantee a portfolio volatility. For continuously adjusted methods, a change of at least ten percentage points from the last instructed target triggers a new order. Market drift alone does not trigger an order. Targets use information available at the decision close. At the next close, the simulator solves for the instructed fraction of post-cost account value using that close as the fill price. This assumes fractional target-weight execution and is an idealization.
+
+The full period uses costs of 0, 10 and 25 basis points per side on actual traded value. Each year is also replayed from cash at 10 basis points per side. Basket equity is the mean account value on common dates without redistributing funds. In summary.csv, return, maximum drawdown, volatility and zero-rate Sharpe use this basket. MeanWeightPct averages actual invested fractions across accounts and intervals. MeanFees is per account. Orders counts individual fills across the group. The continuous 10 bp order ledger records signed traded dollars, positive for buys, negative for sales. Terminal marks the final session.
+
+After two full years the walk-forward analysis selects a method for each threshold pair using only the training archive and completed prior years. It ranks pooled daily basket returns by annualized Sharpe, omitting jumps between annual resets. Ties follow table order. If all ratios are undefined it defaults to full. The next year's two groups use the same choice. There is no live sizing change. Repeatedly studied dates and surviving symbols limit generalization.
+
 ## Tests
 
 ```bash
