@@ -7,6 +7,7 @@ import pandas as pd
 import yfinance as yf
 
 from src.backtest.engine import MODES, run
+from src.backtest.study import study
 from src.backtest.history import DEFAULT_DB, archive, catalog, load, read_csv
 from src.data.demo import DemoFetcher
 
@@ -71,12 +72,20 @@ def replay(args):
 
 def dispatch(args):
     try:
-        (history if args.command == "history" else replay)(args)
+        {"history": history, "backtest": replay, "study": study}[args.command](args)
     except (OSError, sqlite3.Error) as exc:
         raise ValueError(f"Storage error: {exc}") from exc
 
 
 def register(sub):
+    multi = sub.add_parser("study", help="Compare archived symbols across calendar and cost scenarios.")
+    multi.add_argument("--db", default=DEFAULT_DB)
+    multi.add_argument("--ids", nargs="+", help="Default: all snapshots, one per symbol")
+    multi.add_argument("--start", type=date.fromisoformat, required=True)
+    multi.add_argument("--end", type=date.fromisoformat, required=True)
+    multi.add_argument("--holdout-end", type=date.fromisoformat)
+    multi.add_argument("--export", required=True)
+    multi.set_defaults(func=dispatch)
     hist = sub.add_parser("history", help="Archive a daily series or list snapshots.")
     source = hist.add_mutually_exclusive_group()
     source.add_argument("--csv", type=Path)

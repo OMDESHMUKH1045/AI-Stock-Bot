@@ -102,6 +102,22 @@ Replace SNAPSHOT_ID with the ID from import. The replay dates are inclusive. Eac
 - Buy-and-hold purchases the same asset on the first possible execution date and exits on the final close. Both paths assume fractional units, no cash yield, and additive proportional fees and slippage on traded value. One basis point equals 0.01%. Adjusted close is a proxy for execution. Taxes, capacity, currency conversion and separate dividends are excluded.
 - Drawdown uses the running equity peak. Sharpe uses daily returns, zero risk-free rate and 252 sessions per year. CAGR requires at least one year. Undefined ratios are blank. These are single-asset simulations without optimization, portfolio weighting or survivorship correction.
 
+## Multi-symbol robustness study
+
+Archive one snapshot per symbol with earlier history for warm-up. Use a separate database for each study or choose specific snapshots with `--ids ID1 ID2 ...`. Select assets with common opening and closing sessions and consistent units, adjustment policy and data provenance.
+
+```bash
+python main.py study --db .research/study.sqlite3 --start 2021-01-01 --end 2025-12-31 --holdout-end 2026-12-18 --export .research/comparison
+```
+
+This offline command reads the local database and writes a new directory. The baseline spans whole calendar years. The optional holdout starts the day after that period. The study reuses the technical score only and leaves the active configuration unchanged. Record your config and code revision alongside any results.
+
+- Each run starts flat with 10,000 per asset. The baseline uses five basis points each for fees and slippage per fill. Stress tests use zero and 25 basis points total per side.
+- One-year periods start each quarter and reset positions to cash. January starts are labelled year, and the remaining starts are labelled offset. These overlapping windows are sensitivity checks, not independent samples. The holdout also restarts flat.
+- Each instrument uses its own observed sessions. No prices are imputed. Dates absent relative to the union calendar appear in gaps.csv. The study rejects short histories, warm-up in the evaluation window and mismatched basket endpoints.
+- results.csv contains per-symbol metrics, summary.csv contains equal-initial-weight comparisons, and datasets.csv identifies the archived inputs. trades.csv and basket.csv cover the baseline and holdout. Basket equity represents the mean of independent accounts at common marks without rebalancing. Each account is compared with holding its own asset. Costs are included on both sides of the comparison.
+- The engine checks each equity series against a second calculation using lagged position changes and reconciles realized profit with the ending balance. Survivorship, adjusted price revisions, overlapping ETFs and correlated constituents limit interpretation. Cash earns zero. Compare drawdowns alongside returns.
+
 ## Tests
 
 ```bash
