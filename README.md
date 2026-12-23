@@ -163,6 +163,21 @@ Open `report.html` locally to compare strategies, annual results, drawdowns and 
 
 **Outputs.** The summary and results CSVs contain window metrics. MatchedPassive sets a passive starting weight per symbol equal to its realized fraction of eligible close-to-close intervals invested. TimingPP is the return difference in percentage points. This diagnostic uses hindsight. The separate 40% and 60% passive allocations in risk.csv start at fixed weights with zero cash yield, without rebalancing. Basket paths, trades, daily states, risk and one-at-a-time exclusions use the continuous 10 bp run. Basket drawdowns use common observation dates only. The export also includes the fold decisions, dataset IDs and missing dates relative to the union calendar.
 
+## Entry and exit timing
+
+Use two offline archives with distinct symbols, one snapshot per symbol, matching endpoints and enough earlier prices to warm the 63-session rule. The first two complete calendar years are reserved for initial selection.
+
+```bash
+python main.py timing --db original54/history.sqlite3 --check-db new22/history.sqlite3 --start 2021-01-01 --end 2026-12-18 --export timing-results
+```
+
+This command keeps the three-vote score from the regime comparison and uses explicit research thresholds independent of live recommendation settings. The control buys at 60 or above and exits at 40 or below. The nine threshold pairs cross entries of 55, 60 and 65 with exits of 35, 40 and 45. Four additional rules change one behavior at a time at 60/40. They require two consecutive buy or sell signals, or postpone the first sell by 5 or 20 observed sessions. Pending exits ignore later signals. Each window starts flat with no pending orders. Decisions execute at the following observed close. Any remaining position closes on the final day.
+
+- results.csv and summary.csv cover the continuous run at 0, 10 and 25 basis points per side and independent annual resets at 10. basket.csv tracks equal-starting-capital accounts at common dates at 10 basis points. Cash earns zero.
+- walk_forward.csv chooses the highest arithmetic mean annual return across completed years on the first archive only. Ties prefer the control then declaration order. The chosen rule applies to both groups during the next year, including a partial final year. Buy-and-hold remains a separate benchmark. The comparison group is excluded from selection but can share market conditions and prior research exposure.
+- events.csv measures the underlying price change 5 and 20 sessions after each control fill. Final-close sales are excluded. Incomplete horizons are blank. These overlapping outcomes ignore intervening trades.
+- rotations.csv compares the actual continuous strategy with all nonzero circular shifts of its invested intervals over eligible returns. Each alignment pays the original total round-trip cost multiplier. ShiftRankPct gives half credit to ties. A shift can wrap a holding period around the sample boundary. These are retrospective timing diagnostics, not executable trades or statistical significance tests. No forward outcomes or rotations feed decisions.
+
 ## Tests
 
 ```bash
