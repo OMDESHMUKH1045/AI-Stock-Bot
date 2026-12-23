@@ -134,7 +134,7 @@ def compute_technical_score(df: pd.DataFrame) -> dict:
     return score_indicator_window(add_all_indicators(df), _default)
 
 
-def score_indicator_window(df, default=None):
+def score_indicator_window(df, default=None, *, raw_components=False):
     """Score an enriched trailing window ending at the decision bar."""
     row = df.iloc[-1]
     required = ["Close", "RSI", "MACD", "MACD_Signal", "BB_Upper", "BB_Lower",
@@ -164,7 +164,7 @@ def score_indicator_window(df, default=None):
     return {
         "efficiency": round(float(efficiency), 4),
         "score": round(float(50 + 12.5 * sum(components.values())), 2),
-        "components": {k: round(float(v), 4) for k, v in components.items()},
+        "components": components if raw_components else {k: round(float(v), 4) for k, v in components.items()},
         **{k + "_signal": "BUY" if v > 0.1 else "SELL" if v < -0.1 else "HOLD"
            for k, v in components.items()},
         "latest_price": close, "rsi": round(rsi, 2),

@@ -85,6 +85,7 @@ def register(sub):
     multi.add_argument("--end", type=date.fromisoformat, required=True)
     multi.add_argument("--holdout-end", type=date.fromisoformat)
     multi.add_argument("--export", required=True)
+    multi.add_argument("--indicators", action="store_true", help="Run indicator attribution instead of cost and rolling tests.")
     multi.set_defaults(func=dispatch)
     hist = sub.add_parser("history", help="Archive a daily series or list snapshots.")
     source = hist.add_mutually_exclusive_group()

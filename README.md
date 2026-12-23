@@ -118,6 +118,27 @@ This offline command reads the local database and writes a new directory. The ba
 - results.csv contains per-symbol metrics, summary.csv contains equal-initial-weight comparisons, and datasets.csv identifies the archived inputs. trades.csv and basket.csv cover the baseline and holdout. Basket equity represents the mean of independent accounts at common marks without rebalancing. Each account is compared with holding its own asset. Costs are included on both sides of the comparison.
 - The engine checks each equity series against a second calculation using lagged position changes and reconciles realized profit with the ending balance. Survivorship, adjusted price revisions, overlapping ETFs and correlated constituents limit interpretation. Cash earns zero. Compare drawdowns alongside returns.
 
+## Indicator attribution
+
+Run this offline diagnostic on the same archive and dates as the broader study.
+
+```bash
+python main.py study --indicators --db .research/study.sqlite3 --start 2021-01-01 --end 2025-12-31 --holdout-end 2026-12-18 --export .research/attribution
+```
+
+Each full period, calendar year and optional holdout starts in cash. All variants retain the configured cutoffs and 10 bp per fill. The four votes are RSI, MACD histogram, Bollinger Bands (bb) and moving-average spread (trend). RSI and bb retain the production trend-efficiency adjustment. Scores use unrounded votes before final rounding.
+
+| Variant | Score |
+|---|---|
+| full | Production technical score |
+| only | 50 plus 50 times one vote |
+| without | 50 plus 12.5 times the sum of the remaining votes |
+| rescaled_without | 50 plus 50 times the average of the remaining votes |
+
+In summary.csv and results.csv, positive deltas mean that the variant earned more than the full strategy in percentage points. BeatFull counts assets improved. Compare exposure and trades as changing the scale affects threshold crossings. Basket paths cover the baseline and holdout.
+
+correlations.csv gives per-symbol Spearman correlations of votes or the full score with gross returns from the next observed close through 5 or 20 sessions later. Targets stop at window boundaries. Blank values indicate insufficient pairs or constant inputs. These overlapping forward returns are for diagnostics only and never feed trading decisions. Repeated comparisons and previously inspected holdouts require fresh validation before adopting any changes.
+
 ## Tests
 
 ```bash
