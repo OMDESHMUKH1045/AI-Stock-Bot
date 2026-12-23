@@ -10,6 +10,7 @@ from src.backtest.engine import MODES, run
 from src.backtest.study import study
 from src.backtest.regimes import run_regimes
 from src.backtest.timing import run_timing
+from src.backtest.sizing import run_sizing
 from src.backtest.history import DEFAULT_DB, archive, catalog, load, read_csv
 from src.data.demo import DemoFetcher
 
@@ -75,19 +76,21 @@ def replay(args):
 def dispatch(args):
     try:
         {"history": history, "backtest": replay, "study": study, "regimes": run_regimes,
-         "timing": run_timing}[args.command](args)
+         "timing": run_timing, "sizing": run_sizing}[args.command](args)
     except (OSError, sqlite3.Error) as exc:
         raise ValueError(f"Storage error: {exc}") from exc
 
 
 def register(sub):
-    timing = sub.add_parser("timing", help="Compare entry and exit rules on separate archives.")
-    timing.add_argument("--db", required=True)
-    timing.add_argument("--check-db", required=True)
-    timing.add_argument("--start", type=date.fromisoformat, required=True)
-    timing.add_argument("--end", type=date.fromisoformat, required=True)
-    timing.add_argument("--export", required=True)
-    timing.set_defaults(func=dispatch)
+    for name, help_text in [("timing", "Compare entry and exit rules on separate archives."),
+                            ("sizing", "Compare fractional position sizing on separate archives.")]:
+        experiment = sub.add_parser(name, help=help_text)
+        experiment.add_argument("--db", required=True)
+        experiment.add_argument("--check-db", required=True)
+        experiment.add_argument("--start", type=date.fromisoformat, required=True)
+        experiment.add_argument("--end", type=date.fromisoformat, required=True)
+        experiment.add_argument("--export", required=True)
+        experiment.set_defaults(func=dispatch)
     regime = sub.add_parser("regimes", help="Compare regime rules and expanding annual selections.")
     regime.add_argument("--db", default=DEFAULT_DB)
     regime.add_argument("--start", type=date.fromisoformat, required=True)

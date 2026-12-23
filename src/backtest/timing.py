@@ -174,7 +174,7 @@ def compare(panel, windows, directory):
     print(folds.round(2).to_string(index=False))
 
 
-def run_timing(args):
+def study_inputs(args):
     directory = Path(args.export)
     if args.demo or directory.exists():
         raise ValueError("Use archived data without --demo and a new export directory.")
@@ -187,5 +187,10 @@ def run_timing(args):
     for row in listing.sort_values("symbol").itertuples():
         db = args.db if row.Dataset == "train" else args.check_db
         panel[row.Dataset, row.symbol] = policies(load(db, row.id))[1]["no_trend"]
+    return directory, windows, listing, panel
+
+
+def run_timing(args):
+    directory, windows, listing, panel = study_inputs(args)
     compare(panel, windows, directory)
     listing.to_csv(directory / "datasets.csv", index=False)
