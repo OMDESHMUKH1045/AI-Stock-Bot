@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Stock Bot · Strategy comparison</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6f2;color:#192f32;font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1060px;margin:auto;padding:32px 22px 60px}header,.row,.key{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+header{border-bottom:1px solid #cbd6d1;padding-bottom:18px}header b{font-size:14px;letter-spacing:1px}
+small,.hint{color:#53686b;font-size:13px}.pill{border-radius:20px;padding:6px 12px;background:#d9ebe4;color:#135947;font-size:12px;font-weight:650}
+h1,h2,p{margin:0}h1{font-size:clamp(30px,5vw,54px);letter-spacing:-.05em;line-height:1.07;margin:30px 0 10px}
+h2{font-size:20px;letter-spacing:-.025em}section{margin-top:18px;background:white;border:1px solid #dde4df;border-radius:17px;padding:22px}
+select{color:#143c38;background:white;border:1px solid #99b5ad;font:inherit;font-size:15px;font-weight:600;border-radius:9px;padding:9px 12px;max-width:100%}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:22px 0 10px}.metrics b{display:block;font-size:clamp(23px,3vw,32px);letter-spacing:-.045em}
+.key{justify-content:flex-start;font-size:13px;font-weight:650;gap:18px;margin:6px 0 0}.key span:before{display:inline-block;width:12px;height:4px;background:var(--c);content:"";vertical-align:middle;margin-right:6px}
+canvas{display:block;width:100%;height:295px;touch-action:pan-y}#readout{min-height:22px;font-size:13px;color:#325956}input{width:100%;accent-color:#007d6c}
+table{border-collapse:collapse;width:100%;font-size:14px;white-space:nowrap}td,th{padding:10px 11px;text-align:right;border-bottom:1px solid #e5e9e6}
+th{font-weight:550;color:#52696b;font-size:12px}td:first-child,th:first-child{text-align:left;padding-left:4px}tr.active{background:#e7f5ef;font-weight:650}
+.scroll{overflow-x:auto;margin:12px 0}p.hint{margin-top:8px}.neg{color:#a64029}summary{font-weight:650;cursor:pointer}footer{padding:18px 4px}footer p{margin-top:8px}
+@media(max-width:640px){main{padding:16px 12px 36px}section{padding:15px}.metrics{grid-template-columns:1fr 1fr;gap:12px}canvas{height:230px}td,th{padding:9px 7px}table{font-size:13px}h2{font-size:18px}.row select{width:100%}header b{font-size:12px}}
+</style></head><body><main>
+<header><b>AI STOCK BOT &nbsp; / &nbsp; RESEARCH</b><span class="pill">Historical simulation</span></header>
+<h1>Strategy comparison</h1><p id="dates"></p>
+<section><div class="row"><h2>Growth of $10,000</h2><select id="policy" aria-label="Strategy"></select></div>
+<div class="metrics" id="metrics"></div>
+<div class="key"><span style="--c:#007d6c" id="selected"></span><span style="--c:#a05e20">Buy &amp; hold</span></div>
+<canvas id="chart" aria-label="Account value over time. Use the slider for daily values."></canvas>
+<div id="readout"></div><input type="range" min="0" id="day" aria-label="Chart session">
+<p class="hint">Each stock starts with equal capital. The chart averages account values on shared dates. The strategy and benchmark both pay 0.10% per side.</p></section>
+<section><h2>How the strategies compare</h2><div id="compare" class="scroll"></div>
+<p class="hint">Drawdown measures the largest decline from a previous peak in the combined account. Exposure is the average share of time invested.</p>
+<p id="matched" class="hint"></p></section>
+<section><h2>Risk and recovery</h2><div id="risk" class="scroll"></div>
+<p class="hint">The passive mixes start with 40% or 60% in stocks and the rest in cash. No rebalancing. Recovery is the first date back at the peak after the worst decline.</p></section>
+<section id="omissions"><h2>How much did individual holdings matter?</h2><div id="sensitivity" class="scroll"></div>
+<p class="hint">Each row shows the range of full-period returns after omitting one stock or sector at a time. All remaining accounts start with equal capital.</p></section>
+<section><h2>Trading costs</h2><div id="cost" class="scroll"></div><p class="hint">Each column shows total return at the indicated cost per buy or sell. The comparison uses the full period.</p></section>
+<section><h2>Annual results</h2><div id="annual" class="scroll"></div><p class="hint">Each year starts in cash. After two complete years, the selector picks the strategy with the highest mean annual return through the previous December. The last year ends on the final observation.</p></section>
+<section><h2>Results by stock</h2><div id="stocks" class="scroll"></div><p class="hint">Sorted by the difference from buy-and-hold. Gaps are in percentage points.</p></section>
+<footer class="hint"><details open><summary>Assumptions and limitations</summary>
+<p>The regime rule compares each stock’s 63-session log return with its volatility. It buys in a rising trend, exits in a falling trend or volatility spike, and uses RSI, MACD and Bollinger Bands in a range. The no-trend strategy uses those three votes throughout.</p>
+<p>Orders fill at the next observed close. Long positions only, no borrowing, no interest on cash, no taxes. Positions close on the last session. Selected surviving stocks and overlapping market conditions limit generalization.</p><p id="gaps"></p></details></footer>
+</main><script>
+const data=__DATA__;
+const $=id=>document.getElementById(id);
+const names={full:"Current score",no_trend:"No trend vote",regime:"Regime rule",sma50:"50-day SMA",hold:"Buy & hold"};
+const keys=Object.keys(names), series=data.basket, last=series.length-1;
+const pct=x=>x.toFixed(2)+"%", usd=x=>x.toLocaleString("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0});
+const baseline=k=>data.summary.find(r=>r.Policy===k&&r.Window==="baseline");
+function drawdown(k){let peak=0,low=0;for(const r of series){peak=Math.max(peak,r[k]);low=Math.min(low,r[k]/peak-1)}return low*100}
+function table(id,head,rows){
+ const t=document.createElement("table");
+ for(const [i,row] of [head,...rows].entries()){
+  const tr=t.insertRow();if(i&&row[0]===names[$("policy").value])tr.className="active";
+  for(const value of row){const cell=document.createElement(i?"td":"th");cell.textContent=value;
+   if(String(value).startsWith("-"))cell.className="neg";tr.append(cell)}
+ }
+ $(id).replaceChildren(t)
+}
+for(const k of keys.slice(0,-1))$("policy").add(new Option(names[k],k));
+$("policy").value="no_trend";$("day").max=last;$("day").value=last;
+$("dates").textContent=series[0].Date+"  –  "+series[last].Date+"   ·   "+baseline("full").Symbols+" assets";
+$("gaps").textContent=data.gaps.length+" missing symbol dates relative to the combined calendar. No prices were filled in.";
+function draw(){
+ const k=$("policy").value, i=+$("day").value, point=series[i], canvas=$("chart"), c=canvas.getContext("2d");
+ const w=canvas.clientWidth,h=canvas.clientHeight,dpr=window.devicePixelRatio||1;
+ canvas.width=w*dpr;canvas.height=h*dpr;c.scale(dpr,dpr);
+ const values=series.flatMap(r=>[r[k],r.hold]),lo=Math.floor(Math.min(...values)/1000)*1000,hi=Math.ceil(Math.max(...values)/1000)*1000+500;
+ const x=j=>50+(w-62)*j/last,y=v=>14+(h-45)*(hi-v)/(hi-lo);
+ c.font="11px system-ui";c.textAlign="right";c.fillStyle="#53686b";
+ for(let n=0;n<=4;n++){const v=lo+(hi-lo)*n/4;c.strokeStyle="#e5eae7";c.beginPath();c.moveTo(50,y(v));c.lineTo(w-12,y(v));c.stroke();c.fillText("$"+(v/1000).toFixed(1)+"k",45,y(v)+4)}
+ c.textAlign="center";let prev=-100;
+ series.forEach((r,j)=>{if((!j||r.Date.slice(0,4)!==series[j-1].Date.slice(0,4))&&x(j)-prev>42&&x(j)<w-13){c.fillText(r.Date.slice(0,4),x(j),h-9);prev=x(j)}});
+ c.strokeStyle="#899999";c.beginPath();c.moveTo(x(i),9);c.lineTo(x(i),h-31);c.stroke();
+ for(const [key,color] of [["hold","#a05e20"],[k,"#007d6c"]]){
+  c.strokeStyle=color;c.lineWidth=1.9;c.beginPath();series.forEach((r,j)=>c.lineTo(x(j),y(r[key])));c.stroke();
+  c.fillStyle=color;c.beginPath();c.arc(x(i),y(point[key]),4,0,Math.PI*2);c.fill()
+ }
+ $("readout").textContent=point.Date+"   ·   "+names[k]+" "+usd(point[k])+"   ·   Hold "+usd(point.hold);
+}
+function render(){
+ const k=$("policy").value, b=baseline(k);
+ $("selected").textContent=names[k];$("metrics").replaceChildren();
+ for(const [label,value] of [["Net return",pct(b.MeanReturn)],["Max drawdown",pct(drawdown(k))],["Final value",usd(series[last][k])],["Beat hold",b.BeatHold+" / "+b.Symbols]]){
+  const box=document.createElement("div"),tag=document.createElement("small"),num=document.createElement("b");tag.textContent=label;num.textContent=value;box.append(tag,num);$("metrics").append(box)
+ }
+ table("compare",["Strategy","Return","Drawdown","Exposure","Trades"],keys.map(key=>{const r=baseline(key);return [names[key],pct(r.MeanReturn),pct(drawdown(key)),pct(r.Exposure),r.Trades]}));
+ $("matched").textContent="A passive position sized to "+names[k]+"’s realized time invested for each asset returned "+pct(b.MatchedPassive)+". This comparison uses hindsight.";
+ const mixes={passive_40:"40% invested",passive_60:"60% invested"};
+ table("risk",["Strategy","Return","Drawdown","Recovered"],data.risk.filter(r=>[k,"hold","passive_40","passive_60"].includes(r.Policy)).map(r=>[names[r.Policy]||mixes[r.Policy],pct(r.ReturnPct),pct(r.DrawdownPct),r.DrawdownPct===0?"—":r.Recovery||"Pending"]));
+ $("omissions").hidden=!data.sensitivity.length;
+ const ranges=[];
+ for(const level of ["Symbol","Sector"]){
+  const rows=data.sensitivity.filter(r=>r.Level===level);
+  if(!rows.length)continue;
+  const low=rows.reduce((a,b)=>a[k]<b[k]?a:b),high=rows.reduce((a,b)=>a[k]>b[k]?a:b);
+  ranges.push([level,pct(low[k]),low.Excluded,pct(high[k]),high.Excluded])
+ }
+ table("sensitivity",["Group","Lowest","Omitted","Highest","Omitted"],ranges);
+ table("cost",["Strategy","0%","0.10%","0.25%"],keys.map(key=>[names[key],...[0,10,25].map(bp=>pct(data.summary.find(r=>r.Window!=="year"&&r.Policy===key&&r.Bps===bp).MeanReturn))]));
+ table("annual",["Year",names[k],"Hold","Selected","Result"],data.summary.filter(r=>r.Policy===k&&r.Window==="year").map(r=>{const year=r.Start.slice(0,4),f=data.walk_forward.find(f=>f.Year===+year);return [year,pct(r.MeanReturn),pct(r.MeanHold),f?names[f.Selected]:"Training",f?pct(f.Realized):"—"]}));
+ const ret="Net return %",hold=new Map(data.results.filter(r=>r.Policy==="hold").map(r=>[r.Symbol,r[ret]]));
+ const gap=r=>r[ret]-hold.get(r.Symbol);
+ table("stocks",["Stock",names[k],"Hold","Gap (pp)","Trades"],data.results.filter(r=>r.Policy===k).sort((a,b)=>gap(b)-gap(a)).map(r=>[r.Symbol,pct(r[ret]),pct(hold.get(r.Symbol)),gap(r).toFixed(2),r["Round trips"]]));
+ draw()
+}
+$("policy").onchange=render;$("day").oninput=draw;window.onresize=draw;
+$("chart").onpointermove=e=>{const w=$("chart").clientWidth;$("day").value=Math.round(last*(e.offsetX-50)/(w-62));draw()};
+render();
+</script></body></html>

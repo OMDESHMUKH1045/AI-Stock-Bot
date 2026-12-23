@@ -139,6 +139,30 @@ In summary.csv and results.csv, positive deltas mean that the variant earned mor
 
 correlations.csv gives per-symbol Spearman correlations of votes or the full score with gross returns from the next observed close through 5 or 20 sessions later. Targets stop at window boundaries. Blank values indicate insufficient pairs or constant inputs. These overlapping forward returns are for diagnostics only and never feed trading decisions. Repeated comparisons and previously inspected holdouts require fresh validation before adopting any changes.
 
+## Regime comparison and annual walk-forward test
+
+This research command uses one local archive with a single snapshot per symbol. Choose a January 1 start, at least 63 previous sessions for warm-up, two complete training years and a subsequent test period. The optional CSV must have Symbol and Sector columns. No API keys, new dependencies or production setting changes are required.
+
+```bash
+python main.py regimes --db .research/study.sqlite3 --start 2021-01-01 --end 2026-12-18 --sectors universe.csv --export .research/regimes
+```
+
+Open `report.html` locally to compare strategies, annual results, drawdowns and costs. The report embeds data and runs offline. Keep the underlying data and reports private when provider terms require it.
+
+| Policy | Decision after the observed close |
+|---|---|
+| full | Existing four-vote technical score |
+| no_trend | Score of 50 plus 50 times the mean of RSI, MACD and Bollinger votes. RSI and Bollinger still use directional efficiency. |
+| regime | Apply the stock-specific state rule below |
+| sma50 | Buy above the trailing 50-session mean, otherwise exit |
+| hold | Buy at the first eligible execution and hold to the last close |
+
+**State rule.** Classify each stock independently. Use the sample standard deviation of daily log returns over 20 and 63 sessions. When the longer volatility is positive and the shorter is at least 1.5 times as large, exit for stress. Otherwise compare the trailing 63-session log return with ±0.75 times the longer volatility times √63. Buy above the band, exit below it and use no_trend inside it. A neutral signal keeps the current position. These are experimental assumptions. The state is known only after the close and trades execute on the next observed close.
+
+**Evaluation.** Continuous full-period paths pay 10 basis points per side and repeat at 0 and 25. Each year also runs independently at 10 basis points with fresh cash, final liquidation and earlier prices available for indicator warm-up. After two full years, each January selects the policy with the highest arithmetic mean of all preceding annual equal-weight returns, including the passive control. Ties follow the table order. The choice applies to all symbols for that fold. No current-year returns enter that choice. This historical replay cannot remove bias from survivorship, previously inspected periods or the choice of candidate rules.
+
+**Outputs.** The summary and results CSVs contain window metrics. MatchedPassive sets a passive starting weight per symbol equal to its realized fraction of eligible close-to-close intervals invested. TimingPP is the return difference in percentage points. This diagnostic uses hindsight. The separate 40% and 60% passive allocations in risk.csv start at fixed weights with zero cash yield, without rebalancing. Basket paths, trades, daily states, risk and one-at-a-time exclusions use the continuous 10 bp run. Basket drawdowns use common observation dates only. The export also includes the fold decisions, dataset IDs and missing dates relative to the union calendar.
+
 ## Tests
 
 ```bash
